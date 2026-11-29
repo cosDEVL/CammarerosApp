@@ -8,21 +8,37 @@ const updateSelf = async (userId, {name, lastname, phone, email}) => {
             phone = ${phone},
             email = ${email}
         WHERE id = ${userId}
-        RETURNING name, lastname, phone, email
+          AND is_active = true
+        RETURNING id, name, lastname, phone, email, role
     `;
 
     return updatedUser;
 }
 
 const disableSelf = async (userId) => {
-    const [disabledUser] = await sql`
-        UPDATE users
-        SET is_active = false
-        WHERE id = ${userId}
-        RETURNING id, is_active
-    `;
+    return await sql.begin(async (tx) => {
+        const [disabledUser] = await tx`
+            UPDATE users
+            SET is_active = false
+            WHERE id = ${userId}
+            RETURNING id, is_active
+        `;
 
-    return disabledUser;
+        if (!disabledUser) return null;
+
+        await tx`
+            DELETE FROM refresh_tokens
+            WHERE user_id = ${userId}
+        `;
+
+        await tx`
+            DELETE FROM reset_tokens
+            WHERE user_id = ${userId}
+        `;
+
+        return disabledUser;
+    })
+
 }
 
 const getHashPasswordToCompare = async (userId) => {
@@ -45,8 +61,24 @@ const updatePassword = async (userId, newPasswordHash) => {
             DELETE FROM refresh_tokens
             WHERE user_id = ${userId}
         `;
+
+        await tx`
+            DELETE FROM reset_tokens 
+            WHERE user_id = ${userId}
+        `;
     })
 }
 
+const getSelf = async (userId) => {
+    const [user] = await sql`
+        SELECT id, name, lastname, phone, email, role
+        FROM users
+        WHERE id = ${userId}
+          AND is_active = true
+    `;
 
-module.exports = { updateSelf, disableSelf, getHashPasswordToCompare, updatePassword }
+    return user;
+}
+
+
+module.exports = { updateSelf, disableSelf, getHashPasswordToCompare, updatePassword, getSelf }

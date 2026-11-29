@@ -1,5 +1,26 @@
 const sql = require('../config/postgresDB');
 
+
+const insertHashMaitreToken = async (tokenHash) => {
+
+    await sql`
+        INSERT INTO maitre_invites (token_hash, expires_at)
+        VALUES (${tokenHash}, NOW() + INTERVAL '30 minutes')
+    `;
+}
+
+const checkHashMaitreTokenStatus = async (tokenHash) => {
+
+  const [token] = await sql`
+    SELECT 1
+    FROM maitre_invites
+    WHERE token_hash = ${tokenHash}
+      AND expires_at > NOW()
+  `;
+
+  return Boolean(token);
+}
+
 const insertHashToken = async (user_id, hashToken) => {
 
   await sql`
@@ -33,11 +54,24 @@ const findValidRefreshToken = async (tokenHash) => {
   return session;
 };
 
-const deleteHashToken = async (tokenHash) => {
+const deleteRefreshHashToken = async (tokenHash) => {
   await sql`
         DELETE FROM refresh_tokens
         WHERE token_hash = ${tokenHash}
-    `
+    `;
 };
 
-module.exports = { insertHashToken, findValidRefreshToken, deleteHashToken, rotateHashToken };
+const addHashResetToken = async (userId, hashResetToken) => {
+  await sql`
+        INSERT INTO reset_tokens (user_id, token_hash, expires_at)
+        VALUES (${userId}, ${hashResetToken}, NOW() + INTERVAL '10 minutes')      
+        ON CONFLICT (user_id)
+        DO UPDATE SET
+           token_hash = EXCLUDED.token_hash,
+           expires_at = EXCLUDED.expires_at
+    `;
+}
+
+
+
+module.exports = { insertHashMaitreToken, checkHashMaitreTokenStatus, insertHashToken, findValidRefreshToken, deleteRefreshHashToken, rotateHashToken, addHashResetToken };

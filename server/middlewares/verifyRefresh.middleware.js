@@ -9,19 +9,24 @@ module.exports = async (req, res, next) => {
   if (!refreshToken) return next(new AppError(401, "Refresh Token missing"))
 
   try {
-    verifyRefreshToken(refreshToken);
+    await verifyRefreshToken(refreshToken);
 
-    const hashRefresh = hashToken(refreshToken);
-    const session = await findValidRefreshToken(hashRefresh)
 
-    if (!session) throw new Error("Refresh token revoked or user inactive")
-
-    req.user = { id: session.user_id, role: session.role }
-    req.refreshTokenHash = hashRefresh;
-    next();
 
   } catch (err) {
     clearAuthCookie(res);
-    return next(new AppError(401, err.message || "Session invalid or expired. Please Log-In again"))
+    return next(new AppError(401, "Session invalid or expired. Please Log-In again"))
   }
+
+  const hashRefresh = hashToken(refreshToken);
+  const session = await findValidRefreshToken(hashRefresh)
+
+  if (!session) {
+    clearAuthCookie(res);
+    return next(new AppError(401, "Session invalid or expired. Please Log-In again"));
+  }
+
+  req.user = { id: session.user_id, role: session.role }
+  req.refreshTokenHash = hashRefresh;
+  next();
 }

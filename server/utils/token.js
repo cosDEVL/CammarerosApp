@@ -25,28 +25,20 @@ const verifyRefreshToken = (token) => {
   return jwt.verify(token, process.env.JWT_REFRESH_SECRET)
 }
 
-const signResetToken = (user) => {
-  return jwt.sign(
-      { id: user.id, jti: crypto.randomUUID() },
-      process.env.JWT_RESET_SECRET,
-      { expiresIn: process.env.JWT_RESET_EXPIRATION }
-  )
-}
-
-const verifyResetToken = (token) => {
-  return jwt.verify(token, process.env.JWT_RESET_SECRET);
+const createEasyToken = () => {
+  return crypto.randomBytes(32).toString('hex');
 }
 
 const hashToken = (token) => {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
+
 module.exports = {
   signAccessToken,
   verifyAccessToken,
   signRefreshToken,
   verifyRefreshToken,
-  signResetToken,
-  verifyResetToken,
+  createEasyToken,
   hashToken
 }

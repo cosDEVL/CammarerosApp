@@ -51,28 +51,53 @@ server/
     postgresDB.js
   controllers/
     auth.controller.js
+    location.controller.js
+    member.controller.js
+    self.controller.js
   middlewares/
     errorHandler.middleware.js
     validateSchema.middleware.js
     verifyAccess.middleware.js
     verifyRefresh.middleware.js
+    verifyRole.middleware.js
   repositories/
     auth.repository.js
+    location.repository.js
+    self.repository.js
     token.repository.js
   routes/
     auth.router.js
+    location.router.js
+    member.router.js
+    self.router.js
   services/
+    handleCookies/
+      clearCookie.service.js
+      rotateCookie.service.js
+      setCookie.service.js
+    handleResetPassword/
+      resetPassword.service.js
+      resetToken.service.js
+    handleSelf/
+      disableSelf.service.js
+      getSelf.service.js
+      updateSelf.service.js
     auth.service.js
-    clearCookie.service.js
-    rotateCookie.service.js
-    setCookie.service.js
+    location.service.js
+    member.service.js
   utils/
     appError.js
     cookie.js
     log.js
+    resToClient.js
     token.js
   validators/
     authSchema.validator.js
+    locationSchema.validator.js
+    params.validator.js
+    resetPasswordSchema.validator.js
+    updatePasswordSchema.validator.js
+    updateUserSchema.validator.js
   index.js
   package.json
 .gitignore
@@ -83,21 +108,230 @@ Files
 ================================================================
 
 ================
-File: server/services/rotateCookie.service.js
+File: server/controllers/location.controller.js
 ================
-const { rotateHashToken } = require("../repositories/token.repository");
-const { setAuthCookie } = require("../utils/cookie");
-const { signAccessToken, signRefreshToken, hashToken } = require("../utils/token");
+const resToClient = require('../utils/resToClient');
+const locationService = require('../services/location.service');
 
-module.exports = async (user, oldRefreshToken, res) => {
-  const accessToken = signAccessToken(user);
-  const refreshToken = signRefreshToken(user);
-
-  const newHashRefresh = hashToken(refreshToken);
-  await rotateHashToken(oldRefreshToken, newHashRefresh);
-
-  setAuthCookie(res, {accessToken, refreshToken})
+const getLocations = async (req, res, next) => {
+    const locations = await locationService.getLocations(req.user.role);
+    resToClient(res, 200, 'ok', 'Locations loaded successfully', { locations });
 }
+
+const getLocationById = async (req, res, next) => {
+    const location = await locationService.getLocationById(locationId, req.user.role);
+    resToClient(res, 200, 'ok', 'Location loaded successfully', { location });
+}
+
+const addLocation = async (req, res, next) => {
+    const location = await locationService.addNewLocation(req.formData);
+    resToClient(res, 201, 'ok', 'Location created successfully', { location });
+}
+
+const editLocation = async (req, res, next) => {
+    const location = await locationService.editLocation(req.formData, req.params.locationId);
+    resToClient(res, 200, 'ok', 'Location updated successfully', { location });
+}
+
+const disableLocation = async (req, res, next) => {
+    const location = await locationService.disableLocation(req.params.locationId);
+    resToClient(res, 200, 'ok', 'Location disabled successfully', { location });
+}
+
+const enableLocation = async (req, res, next) => {
+    const location = await locationService.enableLocation(req.params.locationId);
+    resToClient(res, 200, 'ok', 'Location enabled successfully', { location });
+}
+
+module.exports = { getLocations, getLocationById, addLocation, editLocation, disableLocation, enableLocation };
+
+================
+File: server/controllers/member.controller.js
+================
+
+
+================
+File: server/middlewares/verifyRole.middleware.js
+================
+const AppError = require('../utils/appError');
+
+module.exports = (allowedRoles) => (req, res, next) => {
+    if (!req.user || !allowedRoles.includes(req.user.role)) {
+        return next(new AppError(403, "Access denied"));
+    }
+
+    next();
+}
+
+================
+File: server/repositories/location.repository.js
+================
+const sql = require('../config/postgresDB');
+
+const getLocations = async ({ onlyActive = true } = {}) => {
+
+    const locations = await sql`
+        SELECT * FROM locations
+        ${ onlyActive ? sql`WHERE is_active = true` : sql`` }
+        ORDER BY name ASC
+    `;
+    return locations;
+}
+
+const getLocationById = async (locationId, { onlyActive = true } = {}) => {
+    const [location] = await sql`
+        SELECT * FROM locations
+        WHERE id = ${locationId}
+        ${ onlyActive ? sql`AND is_active = true` : sql`` }
+    `;
+    return location;
+}
+
+const addNewLocation = async ({ name, address, municipality }) => {
+    const [location] = await sql`
+        INSERT INTO locations (name, address, municipality)
+        VALUES ( ${name}, ${address}, ${municipality} )
+        RETURNING id, name, address, municipality, created_at, is_active
+    `;
+
+    return location;
+}
+
+const editLocation = async ({ name, address, municipality }, locationId) => {
+    const [location] = await sql`
+        UPDATE locations
+        SET name = ${name},
+            address = ${address},
+            municipality = ${municipality},
+            updated_at = NOW()
+        WHERE id = ${locationId}
+          AND is_active = true
+        RETURNING id, name, address, municipality, updated_at, is_active
+    `;
+
+    return location;
+}
+
+const disableLocation = async (locationId) => {
+    const [location] = await sql`
+        UPDATE locations
+        SET is_active = false,
+            updated_at = NOW()
+        WHERE id = ${locationId}
+          AND is_active = true
+        RETURNING id, name, address, municipality, updated_at, is_active
+    `;
+
+    return location;
+}
+
+const enableLocation = async (locationId) => {
+    const [location] = await sql`
+        UPDATE locations
+        SET is_active = true,
+            updated_at = NOW()
+        WHERE id = ${locationId}
+          AND is_active = false
+        RETURNING id, name, address, municipality, updated_at, is_active
+    `;
+
+    return location;
+}
+
+module.exports = { getLocations, getLocationById, addNewLocation, editLocation, disableLocation, enableLocation }
+
+================
+File: server/routes/location.router.js
+================
+const e = require('express');
+const router = e.Router();
+
+const { validateSchema } = require('../middlewares/validateSchema.middleware');
+const locationSchema = require('../validators/locationSchema.validator');
+
+const verifyAccess = require('../middlewares/verifyAccess.middleware');
+const verifyRole = require('../middlewares/verifyRole.middleware');
+
+const { getLocations, getLocationById, addLocation, editLocation, disableLocation, enableLocation} = require('../controllers/location.controller');
+
+router.get('/', verifyAccess, getLocations);
+router.get('/:locationId', verifyAccess, getLocationById);
+
+router.post('/', verifyAccess, verifyRole(['admin', 'maitre']), validateSchema(locationSchema), addLocation);
+router.patch('/:locationId', verifyAccess, verifyRole(['admin', 'maitre']), validateSchema(locationSchema), editLocation);
+router.patch('/disable/:locationId', verifyAccess, verifyRole(['admin', 'maitre']), disableLocation);
+router.patch('/enable/:locationId', verifyAccess, verifyRole(['admin', 'maitre']), enableLocation);
+
+module.exports = router;
+
+================
+File: server/routes/member.router.js
+================
+const e = require('express');
+const router = e.Router();
+
+================
+File: server/services/handleSelf/getSelf.service.js
+================
+const {getSelf} = require("../../repositories/self.repository");
+
+module.exports = async (userId) => {
+
+    return await getSelf(userId);
+
+}
+
+================
+File: server/services/location.service.js
+================
+const AppError = require('../utils/appError');
+const  locationRepo = require('../repositories/location.repository');
+
+const CAN_SEE_INACTIVE = ['admin', 'maitre'];
+
+const getLocations = async (userRole) => {
+    const onlyActive = !CAN_SEE_INACTIVE.includes(userRole);
+    return await locationRepo.getLocations({ onlyActive });
+}
+
+const getLocationById = async (locationId, userRole) => {
+    const onlyActive = !CAN_SEE_INACTIVE.includes(userRole);
+    const location = await locationRepo.getLocationById(locationId, { onlyActive });
+
+    if (!location) throw new AppError(404, `Location not found`);
+    return location;
+}
+
+const addNewLocation = async (formData) => {
+    const location = await locationRepo.addNewLocation(formData);
+    if (!location) throw new AppError(400, `Failed to add the location`);
+    return location;
+}
+
+const editLocation = async (formData, locationId) => {
+    const location = await locationRepo.editLocation(formData, locationId);
+    if (!location) throw new AppError(404, `Failed to edit the location`);
+    return location;
+}
+
+const disableLocation = async (locationId) => {
+    const location = await locationRepo.disableLocation(locationId);
+    if (!location) throw new AppError(404, `Failed to disable the location`);
+    return location;
+}
+
+const enableLocation = async (locationId) => {
+    const location = await locationRepo.enableLocation(locationId);
+    if (!location) throw new AppError(404, `Failed to enable the location`);
+    return location;
+}
+
+module.exports = { getLocations, getLocationById, addNewLocation, editLocation, disableLocation, enableLocation }
+
+================
+File: server/services/member.service.js
+================
+
 
 ================
 File: server/utils/appError.js
@@ -143,6 +377,18 @@ const log = {
 module.exports = log
 
 ================
+File: server/validators/locationSchema.validator.js
+================
+const { z } = require('zod');
+const { requiredStringValidator } = require('./params.validator');
+
+module.exports = z.strictObject({
+    name: requiredStringValidator('Location name is required'),
+    address: requiredStringValidator('Location address is required'),
+    municipality: requiredStringValidator('Location municipality is required')
+})
+
+================
 File: server/config/postgresDB.js
 ================
 const postgres = require('postgres').default;
@@ -158,9 +404,65 @@ const sql = postgres({
 module.exports = sql;
 
 ================
+File: server/controllers/self.controller.js
+================
+const resToClient = require("../utils/resToClient");
+const clearCookies = require('../services/handleCookies/clearCookie.service');
+const { updateSelfData, updateSelfPassword } = require('../services/handleSelf/updateSelf.service');
+const disableUser = require('../services/handleSelf/disableSelf.service')
+const getSelf = require('../services/handleSelf/getSelf.service');
+const AppError = require('../utils/appError');
+
+const updateSelf = async (req, res, next) => {
+
+    const { id } = req.user;
+
+    const updatedUser = await updateSelfData(id, req.formData);
+
+    resToClient(res, 200, 'ok', 'User data updated successfully', { user: updatedUser });
+}
+
+const disableSelf = async (req, res, next) => {
+
+    const { id } = req.user;
+
+    const disabledSelf = await disableUser(id);
+
+    await clearCookies(res);
+
+    resToClient(res, 200, 'ok', 'User disabled successfully', { user: disabledSelf });
+}
+
+const updatePassword = async (req, res, next) => {
+
+    const { id } = req.user;
+
+    await updateSelfPassword(id, req.formData);
+
+    await clearCookies(res);
+
+    resToClient(res, 200, 'ok', 'Password updated successfully');
+}
+
+const getSelfData = async (req, res, next) => {
+
+    const user = await getSelf(req.user.id);
+
+    if (!user) {
+        await clearCookies(res);
+        return next(new AppError(403, "Account disabled. Please contact the maitre"))
+    }
+
+    resToClient(res, 200, "ok", "User data retrieved successfully", { user })
+}
+
+module.exports = {
+    updateSelf, disableSelf, updatePassword, getSelfData
+}
+
+================
 File: server/middlewares/errorHandler.middleware.js
 ================
-const { ZodError, z } = require("zod");
 const AppError = require("../utils/appError");
 const { PostgresError } = require('postgres').default
 
@@ -168,14 +470,11 @@ module.exports = (err, req, res, next) => {
 
   if (err instanceof PostgresError) {
     if (err.code === '23505') {
-      err = new AppError(409, "Email or phone already registered");
+      err = new AppError(409, "Resource already registered");
     } else if (err.code === '23503') {
       err = new AppError(400, "Referenced resource does not exist");
     } else if (err.code === '22P02') {
-      console.log(err);
-
       err = new AppError(400, "Invalid parameter format");
-
     }
   }
 
@@ -200,172 +499,155 @@ module.exports = (err, req, res, next) => {
 }
 
 ================
-File: server/middlewares/validateSchema.middleware.js
-================
-const AppError = require("../utils/appError");
-
-const validateSchema = (schema) => async (req, res, next) => {
-
-  const result = await schema.safeParseAsync(req.body);
-
-  if (!result?.success) {
-    const errors = result.error.issues.map(i => {
-      return {
-        field: i.path[0],
-        code: i.code,
-        message: i.message
-      }
-    })
-
-    return next(new AppError(400, "Form validation failed", errors))
-  }
-  req.formData = result.data;
-  next();
-
- }
-
-module.exports = { validateSchema };
-
-================
-File: server/middlewares/verifyAccess.middleware.js
-================
-const AppError = require("../utils/appError");
-const { verifyAccessToken } = require("../utils/token");
-
-module.exports = (req, res, next) => {
-
-  const accessToken = req.cookies?.access_token;
-
-  if (!accessToken) return next(new AppError(401, "Access Token missing"));
-
-  try {
-    const decoded = verifyAccessToken(accessToken);
-    req.user = { id: decoded.id, role: decoded.role }
-    next();
-  } catch (err) {
-    return next(new AppError(401, "Access Token expired or invalid"))
-  }
-
-
-}
-
-================
-File: server/middlewares/verifyRefresh.middleware.js
-================
-const { findValidRefreshToken } = require("../repositories/token.repository");
-const AppError = require("../utils/appError");
-const { clearAuthCookie } = require("../utils/cookie");
-const { verifyRefreshToken, hashToken } = require("../utils/token");
-
-module.exports = async (req, res, next) => {
-
-  const refreshToken = req.cookies?.refresh_token;
-  if (!refreshToken) return next(new AppError(401, "Refresh Token missing"))
-
-  try {
-    verifyRefreshToken(refreshToken);
-
-    const hashRefresh = hashToken(refreshToken);
-    const session = await findValidRefreshToken(hashRefresh)
-
-    if (!session) throw new Error("Refresh token revoked or user inactive")
-
-    req.user = { id: session.user_id, role: session.role }
-    req.refreshTokenHash = hashRefresh;
-    next();
-
-  } catch (err) {
-    clearAuthCookie(res);
-    return next(new AppError(401, "Session invalid or expired. Please Log-In again"))
-  }
-}
-
-================
-File: server/repositories/token.repository.js
+File: server/repositories/self.repository.js
 ================
 const sql = require('../config/postgresDB');
 
-const insertHashToken = async (user_id, hashToken) => {
-
-  await sql`
-        INSERT INTO refresh_tokens (token_hash, user_id, expires_at)
-        VALUES (${hashToken}, ${user_id}, NOW() + INTERVAL '30 days');
+const updateSelf = async (userId, {name, lastname, phone, email}) => {
+    const [updatedUser] = await sql`
+        UPDATE users
+        SET name = ${name},
+            lastname = ${lastname},
+            phone = ${phone},
+            email = ${email}
+        WHERE id = ${userId}
+          AND is_active = true
+        RETURNING id, name, lastname, phone, email, role
     `;
-};
 
-const rotateHashToken = async (oldRefreshToken, newRefreshToken) => {
+    return updatedUser;
+}
 
-  await sql`
-        UPDATE refresh_tokens
-        SET token_hash = ${newRefreshToken},
-            expires_at = NOW() + INTERVAL '30 days'
-        WHERE token_hash = ${oldRefreshToken}
-    `;
+const disableSelf = async (userId) => {
+    return await sql.begin(async (tx) => {
+        const [disabledUser] = await tx`
+            UPDATE users
+            SET is_active = false
+            WHERE id = ${userId}
+            RETURNING id, is_active
+        `;
+
+        if (!disabledUser) return null;
+
+        await tx`
+            DELETE FROM refresh_tokens
+            WHERE user_id = ${userId}
+        `;
+
+        await tx`
+            DELETE FROM reset_tokens
+            WHERE user_id = ${userId}
+        `;
+
+        return disabledUser;
+    })
 
 }
 
-const findValidRefreshToken = async (tokenHash) => {
-
-  const [session] = await sql`
-        SELECT rt.token_hash, u.id as user_id, u.role
-        FROM refresh_tokens rt JOIN users u ON rt.user_id = u.id
-        WHERE rt.token_hash = ${tokenHash}
-        AND rt.expires_at > NOW()
-        AND u.is_active = true
+const getHashPasswordToCompare = async (userId) => {
+    const [hashPassword] = await sql`
+        SELECT password_hash, is_active FROM users WHERE id = ${userId};
     `;
 
+    return hashPassword
+}
 
-  return session;
-};
+const updatePassword = async (userId, newPasswordHash) => {
+    await sql.begin(async (tx) => {
+        await tx`
+            UPDATE users 
+            SET password_hash = ${newPasswordHash}
+            WHERE id = ${userId}
+        `;
 
-const deleteHashToken = async (tokenHash) => {
-  await sql`
-        DELETE FROM refresh_tokens
-        WHERE token_hash = ${tokenHash}
-    `
-};
+        await tx`
+            DELETE FROM refresh_tokens
+            WHERE user_id = ${userId}
+        `;
 
-module.exports = { insertHashToken, findValidRefreshToken, deleteHashToken, rotateHashToken };
+        await tx`
+            DELETE FROM reset_tokens 
+            WHERE user_id = ${userId}
+        `;
+    })
+}
+
+const getSelf = async (userId) => {
+    const [user] = await sql`
+        SELECT id, name, lastname, phone, email, role
+        FROM users
+        WHERE id = ${userId}
+          AND is_active = true
+    `;
+
+    return user;
+}
+
+
+module.exports = { updateSelf, disableSelf, getHashPasswordToCompare, updatePassword, getSelf }
 
 ================
-File: server/routes/auth.router.js
+File: server/routes/self.router.js
 ================
 const express = require('express');
 const router = express.Router();
+
 const { validateSchema } = require('../middlewares/validateSchema.middleware');
-const { registerFormSchema, loginFormSchema } = require('../validators/authSchema.validator');
-const authController = require('../controllers/auth.controller');
-const verifyRefresh = require('../middlewares/verifyRefresh.middleware');
+const updateUserSchema = require('../validators/updateUserSchema.validator');
+const updatePasswordSchema = require('../validators/updatePasswordSchema.validator');
+const { updateSelf, disableSelf, updatePassword, getSelfData } = require("../controllers/self.controller");
+const verifyAccess = require('../middlewares/verifyAccess.middleware');
+const verifyRole = require('../middlewares/verifyRole.middleware');
 
+router.get('/data', verifyAccess, getSelfData);
 
-router.post('/register', validateSchema(registerFormSchema), authController.registerUser);
-router.post('/login', validateSchema(loginFormSchema), authController.loginUser);
-router.post('/logout', verifyRefresh, authController.logoutUser);
-router.post('/refresh', verifyRefresh, authController.refreshToken);
+router.patch('/update-self', verifyAccess, validateSchema(updateUserSchema), updateSelf);
+router.patch('/disable-self', verifyAccess, verifyRole(['admin', 'user']), disableSelf); //soft-delete
+router.patch('/update-self-password', verifyAccess, validateSchema(updatePasswordSchema), updatePassword);
+
 
 module.exports = router;
 
 ================
-File: server/services/clearCookie.service.js
+File: server/services/handleCookies/clearCookie.service.js
 ================
-const { deleteHashToken } = require("../repositories/token.repository");
-const { clearAuthCookie } = require("../utils/cookie");
-const { hashToken } = require("../utils/token");
+const { deleteRefreshHashToken } = require("../../repositories/token.repository");
+const { clearAuthCookie } = require("../../utils/cookie");
+const { hashToken } = require("../../utils/token");
 
-module.exports = async (refresh_token, res) => {
+module.exports = async (res, refresh_token = null ) => {
   clearAuthCookie(res);
 
-  const hashRefresh = hashToken(refresh_token);
-  await deleteHashToken(hashRefresh);
+  if (refresh_token) {
+    const hashRefresh = hashToken(refresh_token);
+    await deleteRefreshHashToken(hashRefresh);
+  }
 
 }
 
 ================
-File: server/services/setCookie.service.js
+File: server/services/handleCookies/rotateCookie.service.js
 ================
-const { insertHashToken } = require("../repositories/token.repository");
-const { setAuthCookie } = require("../utils/cookie");
-const { signAccessToken, signRefreshToken, hashToken } = require("../utils/token")
+const { rotateHashToken } = require("../../repositories/token.repository");
+const { setAuthCookie } = require("../../utils/cookie");
+const { signAccessToken, signRefreshToken, hashToken } = require("../../utils/token");
+
+module.exports = async (user, oldRefreshToken, res) => {
+  const accessToken = signAccessToken(user);
+  const refreshToken = signRefreshToken(user);
+
+  const newHashRefresh = hashToken(refreshToken);
+  await rotateHashToken(oldRefreshToken, newHashRefresh);
+
+  setAuthCookie(res, {accessToken, refreshToken})
+}
+
+================
+File: server/services/handleCookies/setCookie.service.js
+================
+const { insertHashToken } = require("../../repositories/token.repository");
+const { setAuthCookie } = require("../../utils/cookie");
+const { signAccessToken, signRefreshToken, hashToken } = require("../../utils/token")
 
 
 module.exports = async (user, res) => {
@@ -382,87 +664,177 @@ module.exports = async (user, res) => {
 }
 
 ================
-File: server/utils/cookie.js
+File: server/services/handleResetPassword/resetPassword.service.js
 ================
-const isProd = process.env.NODE_ENV === 'production';
+const bcrypt = require('bcryptjs');
+const AppError = require('../../utils/appError');
+const { resetForgottenPassword } = require('../../repositories/auth.repository');
+const {hashToken} = require("../../utils/token");
 
-const baseCookieOptions = {
-  httpOnly: true,
-  secure: isProd,
-  sameSite: 'lax'
-};
 
-const accessCookieOptions = {
-  ...baseCookieOptions,
-  path: '/'
-};
+module.exports = async (resetToken, newPassword) => {
 
-const refreshCookieOptions = {
-  ...baseCookieOptions,
-  path: '/api/v1/auth'
-};
+    const hashResetToken = hashToken(resetToken);
+    const newPasswordHash = await bcrypt.hash(newPassword, 10);
 
-const setAuthCookie = (res, { accessToken, refreshToken }) => {
-  res.cookie('access_token', accessToken, {
-    ...accessCookieOptions,
-    maxAge: 15 * 60 * 1000 //15min
-    // maxAge: 10000 //10s
-  });
+    const resetPasswordTxResult = await resetForgottenPassword(hashResetToken, newPasswordHash);
+    if (!resetPasswordTxResult) throw new AppError(400, "Invalid or expired reset token");
 
-  res.cookie('refresh_token', refreshToken, {
-    ...refreshCookieOptions,
-    maxAge: 30 * 24 * 60 * 60 * 1000 //30days
-  })
-};
-
-const clearAuthCookie = (res) => {
-  res.clearCookie('access_token', accessCookieOptions);
-  res.clearCookie('refresh_token', refreshCookieOptions);
 }
-
-module.exports = { setAuthCookie, clearAuthCookie }
 
 ================
-File: server/utils/token.js
+File: server/services/handleResetPassword/resetToken.service.js
 ================
-const jwt = require('jsonwebtoken');
-const crypto = require('crypto');
+const { getUserIdByEmail } = require("../../repositories/auth.repository");
+const { hashToken, createEasyToken} = require("../../utils/token");
+const { addHashResetToken } = require("../../repositories/token.repository");
 
-const signAccessToken = (user) => {
-  return jwt.sign(
-    { id: user.id, role: user.role },
-    process.env.JWT_ACCESS_SECRET,
-    { expiresIn: '15m' }
-  );
-};
+module.exports = async (email) => {
+    const user = await getUserIdByEmail(email);
 
-const verifyAccessToken = (token) => {
-  return jwt.verify(token, process.env.JWT_ACCESS_SECRET);
-};
+    if (!user || !user.is_active) return null;
 
-const signRefreshToken = (user) => {
-  return jwt.sign(
-    { id: user.id, jti: crypto.randomUUID() },
-    process.env.JWT_REFRESH_SECRET,
-    { expiresIn: '30d' }
-  )
+    const resetToken = createEasyToken();
+    const hashResetToken = hashToken(resetToken);
+
+    await addHashResetToken(user.id, hashResetToken);
+
+    return resetToken;
+
 }
 
-const verifyRefreshToken = (token) => {
-  return jwt.verify(token, process.env.JWT_REFRESH_SECRET)
+================
+File: server/services/handleSelf/disableSelf.service.js
+================
+const { disableSelf } = require("../../repositories/self.repository");
+const AppError = require('../../utils/appError');
+
+module.exports = async (userId) => {
+
+    const disabledSelf = await disableSelf(userId);
+
+    if ( !disabledSelf ) throw new AppError(400, "Cannot perform this request");
+
+    return disabledSelf;
 }
 
-const hashToken = (token) => {
-  return crypto.createHash('sha256').update(token).digest('hex');
+================
+File: server/services/handleSelf/updateSelf.service.js
+================
+const { updateSelf, getHashPasswordToCompare, updatePassword } = require("../../repositories/self.repository");
+const bcrypt = require('bcryptjs');
+const AppError = require('../../utils/appError');
+
+
+const updateSelfData = async (userId, { name, lastname, phone, email }) => {
+
+    const updatedUser = await updateSelf(userId, { name, lastname, phone, email });
+
+    if ( !updatedUser ) throw new AppError(404, "Cannot perform this request");
+
+    return updatedUser;
 }
 
-module.exports = {
-  signAccessToken,
-  verifyAccessToken,
-  signRefreshToken,
-  verifyRefreshToken,
-  hashToken
+const updateSelfPassword = async (userId, { oldPassword, newPassword }) => {
+
+    const selfPasswordToCompare = await getHashPasswordToCompare(userId);
+
+    if (!selfPasswordToCompare) throw new AppError(404, "Cannot perform this request");
+    if (!selfPasswordToCompare.is_active) throw new AppError(403, "Access denied");
+
+    if (!(await bcrypt.compare(oldPassword, selfPasswordToCompare.password_hash)))
+        throw new AppError(403, "Current password inserted is not correct")
+
+    const newHashPassword = await bcrypt.hash(newPassword, 10);
+
+    await updatePassword(userId, newHashPassword);
+
 }
+
+
+
+module.exports = { updateSelfData, updateSelfPassword }
+
+================
+File: server/utils/resToClient.js
+================
+module.exports = (res, statusCode, status, message, data = null) => {
+
+    res.status(statusCode).json({
+        status,
+        message,
+        ...(data && { data })
+    });
+
+}
+
+================
+File: server/validators/params.validator.js
+================
+const {z} = require("zod");
+
+const requiredStringValidator = (msg) => {
+    return z.string().trim().min(1, msg);
+}
+
+const phoneValidator = () => {
+    return z.string().trim().regex(/^\d{10}$/, 'The phone number must have 10 digits');
+}
+
+const emailValidator = () => {
+    return z.email({ pattern: z.regexes.email }).trim().min(1, 'Email required').toLowerCase();
+}
+
+const passwordValidator = () => {
+    const msg = 'Password must be between 8 and 20 characters long';
+    return z.string().trim().min(8, msg).max(20, msg);
+}
+
+
+module.exports = { requiredStringValidator, phoneValidator, emailValidator, passwordValidator }
+
+================
+File: server/validators/resetPasswordSchema.validator.js
+================
+const { z } = require('zod');
+const { emailValidator, passwordValidator } = require('./params.validator');
+
+const emailSchema = z.strictObject({
+    email: emailValidator()
+})
+
+const resetPasswordSchema = z.strictObject({
+    password: passwordValidator()
+})
+module.exports = { emailSchema, resetPasswordSchema  }
+
+================
+File: server/validators/updatePasswordSchema.validator.js
+================
+const { z } = require('zod');
+const { requiredStringValidator, passwordValidator } = require('./params.validator');
+
+module.exports = z.strictObject({
+    oldPassword: requiredStringValidator('Current password is required'),
+    newPassword: passwordValidator()
+}).refine((data) => data.oldPassword !== data.newPassword, {
+    message: "New password must be different from the current password",
+    path: ['newPassword']
+})
+
+================
+File: server/validators/updateUserSchema.validator.js
+================
+const { z } = require('zod');
+const { requiredStringValidator, phoneValidator, emailValidator } = require('./params.validator');
+
+
+module.exports = z.strictObject({
+    name: requiredStringValidator('Name required'),
+    lastname: requiredStringValidator('Last name required'),
+    phone: phoneValidator(),
+    email: emailValidator()
+})
 
 ================
 File: .gitignore
@@ -625,6 +997,8 @@ vite.config.ts.timestamp-*
 .nx/workspace-data
 .nx/migrate-runs
 
+.idea/
+
 ================
 File: README.md
 ================
@@ -632,23 +1006,400 @@ File: README.md
 This app simplifies the organization of the service team across shifts. It lets the maitre create service groups and assign the waiters to them. Team members can easily check their assing groups and mark their unavailable dates
 
 ================
+File: server/middlewares/validateSchema.middleware.js
+================
+const AppError = require("../utils/appError");
+
+const validateSchema = (schema) => async (req, res, next) => {
+
+  const result = await schema.safeParseAsync(req.body || {});
+
+  if (!result?.success) {
+    const errors = result.error.issues.map(i => {
+      return {
+        field: i.path[0],
+        code: i.code,
+        message: i.message
+      }
+    })
+
+    return next(new AppError(400, "Form validation failed", errors))
+  }
+  req.formData = result.data;
+  next();
+
+ }
+
+module.exports = { validateSchema };
+
+================
+File: server/middlewares/verifyAccess.middleware.js
+================
+const AppError = require("../utils/appError");
+const { verifyAccessToken } = require("../utils/token");
+
+module.exports = (req, res, next) => {
+
+  const accessToken = req.cookies?.access_token;
+
+  if (!accessToken) return next(new AppError(401, "Access Token missing"));
+
+  try {
+    const decoded = verifyAccessToken(accessToken);
+    req.user = { id: decoded.id, role: decoded.role }
+    next();
+  } catch (err) {
+    return next(new AppError(401, "Access Token expired or invalid"))
+  }
+
+
+}
+
+================
+File: server/repositories/token.repository.js
+================
+const sql = require('../config/postgresDB');
+
+
+const insertHashMaitreToken = async (tokenHash) => {
+
+    await sql`
+        INSERT INTO maitre_invites (token_hash, expires_at)
+        VALUES (${tokenHash}, NOW() + INTERVAL '30 minutes')
+    `;
+}
+
+const checkHashMaitreTokenStatus = async (tokenHash) => {
+
+  const [token] = await sql`
+    SELECT 1
+    FROM maitre_invites
+    WHERE token_hash = ${tokenHash}
+      AND expires_at > NOW()
+  `;
+
+  return Boolean(token);
+}
+
+const insertHashToken = async (user_id, hashToken) => {
+
+  await sql`
+        INSERT INTO refresh_tokens (token_hash, user_id, expires_at)
+        VALUES (${hashToken}, ${user_id}, NOW() + INTERVAL '30 days');
+    `;
+};
+
+const rotateHashToken = async (oldRefreshToken, newRefreshToken) => {
+
+  await sql`
+        UPDATE refresh_tokens
+        SET token_hash = ${newRefreshToken},
+            expires_at = NOW() + INTERVAL '30 days'
+        WHERE token_hash = ${oldRefreshToken}
+    `;
+
+}
+
+const findValidRefreshToken = async (tokenHash) => {
+
+  const [session] = await sql`
+        SELECT rt.token_hash, u.id as user_id, u.role
+        FROM refresh_tokens rt JOIN users u ON rt.user_id = u.id
+        WHERE rt.token_hash = ${tokenHash}
+        AND rt.expires_at > NOW()
+        AND u.is_active = true
+    `;
+
+
+  return session;
+};
+
+const deleteRefreshHashToken = async (tokenHash) => {
+  await sql`
+        DELETE FROM refresh_tokens
+        WHERE token_hash = ${tokenHash}
+    `;
+};
+
+const addHashResetToken = async (userId, hashResetToken) => {
+  await sql`
+        INSERT INTO reset_tokens (user_id, token_hash, expires_at)
+        VALUES (${userId}, ${hashResetToken}, NOW() + INTERVAL '10 minutes')      
+        ON CONFLICT (user_id)
+        DO UPDATE SET
+           token_hash = EXCLUDED.token_hash,
+           expires_at = EXCLUDED.expires_at
+    `;
+}
+
+
+
+module.exports = { insertHashMaitreToken, checkHashMaitreTokenStatus, insertHashToken, findValidRefreshToken, deleteRefreshHashToken, rotateHashToken, addHashResetToken };
+
+================
+File: server/utils/cookie.js
+================
+const isProd = process.env.NODE_ENV === 'production';
+
+const baseCookieOptions = {
+  httpOnly: true,
+  secure: isProd,
+  sameSite: 'lax'
+};
+
+const accessCookieOptions = {
+  ...baseCookieOptions,
+  path: '/'
+};
+
+const refreshCookieOptions = {
+  ...baseCookieOptions,
+  path: '/api/v1/auth'
+};
+
+const setAuthCookie = (res, { accessToken, refreshToken }) => {
+  res.cookie('access_token', accessToken, {
+    ...accessCookieOptions,
+    maxAge: 15 * 60 * 1000 //15min
+    // maxAge: 10000 //10s
+  });
+
+  res.cookie('refresh_token', refreshToken, {
+    ...refreshCookieOptions,
+    maxAge: 30 * 24 * 60 * 60 * 1000 //30days
+  })
+};
+
+const clearAuthCookie = (res) => {
+  res.clearCookie('access_token', accessCookieOptions);
+  res.clearCookie('refresh_token', refreshCookieOptions);
+}
+
+module.exports = { setAuthCookie, clearAuthCookie }
+
+================
+File: server/utils/token.js
+================
+const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
+
+const signAccessToken = (user) => {
+  return jwt.sign(
+    { id: user.id, role: user.role },
+    process.env.JWT_ACCESS_SECRET,
+    { expiresIn: process.env.JWT_ACCESS_EXPIRATION }
+  );
+};
+
+const verifyAccessToken = (token) => {
+  return jwt.verify(token, process.env.JWT_ACCESS_SECRET);
+};
+
+const signRefreshToken = (user) => {
+  return jwt.sign(
+    { id: user.id, jti: crypto.randomUUID() },
+    process.env.JWT_REFRESH_SECRET,
+    { expiresIn: process.env.JWT_REFRESH_EXPIRATION }
+  )
+}
+
+const verifyRefreshToken = (token) => {
+  return jwt.verify(token, process.env.JWT_REFRESH_SECRET)
+}
+
+const createEasyToken = () => {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+const hashToken = (token) => {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+
+module.exports = {
+  signAccessToken,
+  verifyAccessToken,
+  signRefreshToken,
+  verifyRefreshToken,
+  createEasyToken,
+  hashToken
+}
+
+================
+File: server/middlewares/verifyRefresh.middleware.js
+================
+const { findValidRefreshToken } = require("../repositories/token.repository");
+const AppError = require("../utils/appError");
+const { clearAuthCookie } = require("../utils/cookie");
+const { verifyRefreshToken, hashToken } = require("../utils/token");
+
+module.exports = async (req, res, next) => {
+
+  const refreshToken = req.cookies?.refresh_token;
+  if (!refreshToken) return next(new AppError(401, "Refresh Token missing"))
+
+  try {
+    await verifyRefreshToken(refreshToken);
+
+
+
+  } catch (err) {
+    clearAuthCookie(res);
+    return next(new AppError(401, "Session invalid or expired. Please Log-In again"))
+  }
+
+  const hashRefresh = hashToken(refreshToken);
+  const session = await findValidRefreshToken(hashRefresh)
+
+  if (!session) {
+    clearAuthCookie(res);
+    return next(new AppError(401, "Session invalid or expired. Please Log-In again"));
+  }
+
+  req.user = { id: session.user_id, role: session.role }
+  req.refreshTokenHash = hashRefresh;
+  next();
+}
+
+================
+File: server/routes/auth.router.js
+================
+const express = require('express');
+const router = express.Router();
+
+const { validateSchema } = require('../middlewares/validateSchema.middleware');
+const { registerFormSchema, loginFormSchema, maitreRegisterFormSchema} = require('../validators/authSchema.validator');
+const { emailSchema, resetPasswordSchema } = require('../validators/resetPasswordSchema.validator');
+
+const verifyRefresh = require('../middlewares/verifyRefresh.middleware');
+const verifyAccess = require('../middlewares/verifyAccess.middleware');
+const verifyRole = require('../middlewares/verifyRole.middleware');
+
+const { registerUser, loginUser, logoutUser, forgotPassword, resetPassword, refreshToken, registerMaitre,
+    createMaitreToken, checkMaitreTokenStatus
+} = require("../controllers/auth.controller");
+
+
+router.post('/maitre/invites', verifyAccess, verifyRole(['admin', 'maitre']), createMaitreToken);
+router.get('/maitre/invites/check/:maitreToken', checkMaitreTokenStatus);
+router.post('/maitre/register/:maitreToken', validateSchema(maitreRegisterFormSchema), registerMaitre);
+
+router.post('/register', validateSchema(registerFormSchema), registerUser);
+router.post('/login', validateSchema(loginFormSchema), loginUser);
+router.post('/logout', logoutUser);
+
+router.post('/forgot-password', validateSchema(emailSchema), forgotPassword);
+router.patch('/reset-password/:resetToken', validateSchema(resetPasswordSchema), resetPassword);
+
+router.post('/refresh', verifyRefresh, refreshToken);
+
+module.exports = router;
+
+================
+File: server/validators/authSchema.validator.js
+================
+const { z } = require('zod');
+const { requiredStringValidator, phoneValidator, emailValidator, passwordValidator } = require('./params.validator');
+
+const maitreRegisterFormSchema = z.strictObject({
+  name: requiredStringValidator('Name required').max(50),
+  lastname: requiredStringValidator('Last Name required').max(50),
+  phone: phoneValidator(),
+  email: emailValidator(),
+  password: passwordValidator()
+})
+
+const registerFormSchema = z.strictObject({
+  name: requiredStringValidator('Name required').max(50),
+  lastname: requiredStringValidator('Last Name required').max(50),
+  phone: phoneValidator(),
+  email: emailValidator(),
+  password: passwordValidator(),
+  invite_code: requiredStringValidator('Invite code required')
+})
+
+const loginFormSchema = z.strictObject({
+  email: emailValidator(),
+  password: requiredStringValidator('Password is required')
+})
+
+module.exports = { maitreRegisterFormSchema, registerFormSchema, loginFormSchema }
+
+================
+File: server/package.json
+================
+{
+  "name": "cammareros-server",
+  "version": "1.0.0",
+  "description": "",
+  "license": "ISC",
+  "author": "",
+  "type": "commonjs",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "chalk": "^6.0.1",
+    "compression": "^1.8.2",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "morgan": "^1.12.1",
+    "postgres": "^4.1.1",
+    "zod": "^4.6.7"
+  }
+}
+
+================
 File: server/controllers/auth.controller.js
 ================
 const authService = require('../services/auth.service');
-const setCookies = require('../services/setCookie.service');
-const clearCookies = require('../services/clearCookie.service');
-const rotateCookie = require('../services/rotateCookie.service');
+const sendResetToken = require('../services/handleResetPassword/resetToken.service');
+const resetUserPassword = require('../services/handleResetPassword/resetPassword.service');
+
+const setCookies = require('../services/handleCookies/setCookie.service');
+const clearCookies = require('../services/handleCookies/clearCookie.service');
+const rotateCookie = require('../services/handleCookies/rotateCookie.service');
+
+const resToClient = require('../utils/resToClient');
+
+
+const createMaitreToken = async (req, res, next) => {
+
+  const maitreToken = await authService.createMaitreToken();
+
+  resToClient(res, 201, 'ok', 'Maitre token created successfully', { maitreToken });
+}
+
+const checkMaitreTokenStatus = async (req, res, next) => {
+
+  const { maitreToken } = req.params;
+
+  await authService.checkMaitreTokenStatus(maitreToken);
+
+  resToClient(res, 200, 'ok', 'Invite maitre code still valid');
+}
+
+const registerMaitre = async (req, res, next) => {
+
+  const user = await authService.registerMaitre(req.formData, req.params.maitreToken);
+
+  await setCookies(user, res);
+
+  resToClient(res, 200, 'ok', 'Maitre registered successfully', { user });
+}
 
 const registerUser = async (req, res, next) => {
   const user = await authService.registerUser(req.formData);
 
   await setCookies(user, res);
 
-  res.status(201).json({
-    status: 'ok',
-    message: 'User registered successfully!',
-    data: { user }
-  })
+  resToClient(res, 201, 'ok', 'User registered successfully!', { user });
 }
 
 const loginUser = async (req, res, next) => {
@@ -656,35 +1407,45 @@ const loginUser = async (req, res, next) => {
 
   await setCookies(user, res);
 
-  res.status(200).json({
-    status: 'ok',
-    message: 'User logged in successfully!',
-    data: { user }
-  })
+  resToClient(res, 200, 'ok', 'User logged in successfully!', { user });
 }
 
 const logoutUser = async (req, res, next) => {
 
-  await clearCookies(req.cookies.refresh_token, res)
+  await clearCookies(res, req.cookies.refresh_token)
 
-  res.status(200).json({
-    status: 'ok',
-    message: 'User logged out successfully!'
-  })
+  resToClient(res, 200, 'ok', 'User logged out successfully!');
+}
+
+
+const forgotPassword = async (req, res, next) => {
+  const resetToken = await sendResetToken(req.formData.email);
+
+  resToClient(res, 200, 'ok', "If there's an account with that email, you will receive a Reset Token to use for request a password reset.", { resetToken });
+}
+
+const resetPassword = async (req, res, next) => {
+
+  await resetUserPassword(req.params.resetToken, req.formData.password);
+
+  await clearCookies(res);
+
+  resToClient(res, 200, 'ok', 'Password successfully reset');
 }
 
 const refreshToken = async (req, res, next) => {
 
   await rotateCookie(req.user, req.refreshTokenHash, res);
 
-  res.status(200).json({
-      status: 'ok',
-      message: 'Token refreshed successfully',
-      user: { user: req.user },
-    });
+  resToClient(res, 200, 'ok', 'Token refreshed successfully', { user: req.user });
 }
 
-module.exports = { registerUser, loginUser, logoutUser, refreshToken };
+module.exports = {
+  createMaitreToken, checkMaitreTokenStatus, registerMaitre,
+  registerUser, loginUser, logoutUser,
+  forgotPassword, resetPassword,
+  refreshToken
+};
 
 ================
 File: server/repositories/auth.repository.js
@@ -699,6 +1460,30 @@ const getInviteCode = async () => {
   return inviteCode.value;
 }
 
+const createMaitre = async ({ name, lastname, phone, email, passwordHash, tokenHash }) => {
+    return await sql.begin(async (tx) => {
+
+        const [invite] = await tx`
+            DELETE FROM maitre_invites
+            WHERE token_hash = ${tokenHash}
+              AND expires_at > NOW()
+            RETURNING id
+        `;
+
+        if (!invite) return null;
+
+        const [user] = await tx`
+            INSERT INTO users (name, lastname, phone, email, password_hash, role)
+            VALUES (${name}, ${lastname}, ${phone}, ${email}, ${passwordHash}, 'maitre')
+            RETURNING id, name, lastname, phone, email, role
+        `;
+
+        return user;
+
+    })
+}
+
+
 const createUser = async ({name, lastname, phone, email, passwordHash}) => {
   const [user] = await sql`
     INSERT INTO USERS (name, lastname, phone, email, password_hash)
@@ -709,15 +1494,58 @@ const createUser = async ({name, lastname, phone, email, passwordHash}) => {
   return user;
 }
 
-const getUser = async (email) => {
+const getAuthenticatedUser = async (email) => {
   const [user] = await sql`
     SELECT * FROM users WHERE email = ${email}
     `;
   return user;
 }
 
+const getUserIdByEmail = async (email) => {
+  const [userId] = await sql`
+        SELECT id, is_active
+        FROM users
+        WHERE email = ${email}
+    `;
 
-module.exports = { getInviteCode, createUser, getUser };
+  return userId;
+}
+
+
+
+const resetForgottenPassword = async (hashResetToken, newHashPassword) => {
+  const txResult = await sql.begin(async (tx) => {
+    const [tokenRow] = await tx`
+        DELETE FROM reset_tokens
+        WHERE token_hash = ${hashResetToken}
+          AND expires_at > NOW()
+        RETURNING user_id
+    `;
+
+    if (!tokenRow) return false;
+
+    const [updatedUser] = await tx`
+        UPDATE users
+        SET password_hash = ${newHashPassword}
+        WHERE id = ${tokenRow.user_id}
+          AND is_active = true
+        RETURNING id
+    `;
+
+    if (!updatedUser) return false;
+
+    await tx`
+        DELETE FROM refresh_tokens
+        WHERE user_id = ${updatedUser.id}
+    `;
+
+    return true;
+  })
+
+  return txResult;
+}
+
+module.exports = { getInviteCode, createMaitre, createUser, getAuthenticatedUser, getUserIdByEmail, resetForgottenPassword };
 
 ================
 File: server/services/auth.service.js
@@ -725,6 +1553,42 @@ File: server/services/auth.service.js
 const bcrypt = require('bcryptjs');
 const AppError = require('../utils/appError');
 const authRepo = require('../repositories/auth.repository');
+const tokenRepo = require("../repositories/token.repository");
+const { createEasyToken, hashToken} = require("../utils/token");
+
+const createMaitreToken = async () => {
+
+  const maitreToken = createEasyToken();
+  const hashMaitreToken = hashToken(maitreToken);
+
+  await tokenRepo.insertHashMaitreToken(hashMaitreToken);
+
+  return maitreToken;
+
+}
+
+const checkMaitreTokenStatus = async (token) => {
+
+    const maitreTokenHash = hashToken(token);
+
+    const tokenStatus = await tokenRepo.checkHashMaitreTokenStatus(maitreTokenHash);
+
+    if (!tokenStatus) throw new AppError(400, "Invalid or expired invite token");
+
+}
+
+const registerMaitre = async ({ name, lastname, phone, email, password }, maitreToken) => {
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const tokenHash = hashToken(maitreToken);
+
+    const user = await authRepo.createMaitre({ name, lastname, phone, email, passwordHash, tokenHash })
+
+    if (!user) throw new AppError(400, "Invalid or expired invite token");
+
+    return user;
+
+}
 
 const registerUser = async ({ name, lastname, phone, email, password, invite_code }) => {
 
@@ -735,48 +1599,26 @@ const registerUser = async ({ name, lastname, phone, email, password, invite_cod
 
   const passwordHash = await bcrypt.hash(password, 10);
 
-  const user = await authRepo.createUser({ name, lastname, phone, email, passwordHash })
-
-  return user;
+  return await authRepo.createUser({name, lastname, phone, email, passwordHash});
 }
 
 const loginUser = async ({ email, password }) => {
 
-  const user = await authRepo.getUser(email);
+  const user = await authRepo.getAuthenticatedUser(email);
 
   if (
     !user ||
-    !(await bcrypt.compare(password, user.password_hash)) ||
-    !user.is_active
-  ) throw new AppError(400, "Email or Password incorrect");
+    !(await bcrypt.compare(password, user.password_hash))
+  ) throw new AppError(401, "Email or Password incorrect");
+
+  if (!user.is_active) throw  new AppError(403, "Access denied")
 
   const { id, name, lastname, phone, role } = user;
   return { id, name, lastname, phone, email: user.email, role };
 }
 
 
-module.exports = { registerUser, loginUser };
-
-================
-File: server/validators/authSchema.validator.js
-================
-const { z } = require('zod');
-
-const registerFormSchema = z.strictObject({
-  name: z.string().trim().min(1, 'Name is required').max(50),
-  lastname: z.string().trim().min(1, 'Last Name is required').max(50),
-  phone: z.string().trim().regex(/^\d{10}$/, 'The phone number must have 10 digits'),
-  email: z.email({ pattern: z.regexes.email }).trim().min(1, 'Email required').toLowerCase(),
-  password: z.string().trim().min(8, 'Password must be between 8 and 20 characters long').max(20, 'Password must be between 8 and 20 characters long'),
-  invite_code: z.string().trim().min(1, 'Invite code required')
-})
-
-const loginFormSchema = z.strictObject({
-  email: z.email({ pattern: z.regexes.email }).trim().min(1, 'Email required').toLowerCase(),
-  password: z.string().trim().min(1, 'Password required')
-})
-
-module.exports = {registerFormSchema, loginFormSchema}
+module.exports = { createMaitreToken, checkMaitreTokenStatus, registerMaitre, registerUser, loginUser };
 
 ================
 File: server/index.js
@@ -805,15 +1647,14 @@ const cors = require('cors');
 const cookieParser = require('cookie-parser');
 
 const authRouter = require('./routes/auth.router');
-const verifyAccess = require('./middlewares/verifyAccess.middleware')
-const verifyRefresh = require('./middlewares/verifyRefresh.middleware')
-
-
+const selfRouter = require('./routes/self.router');
+const locationRouter = require('./routes/location.router');
 
 const port = process.env.PORT;
 const app = express();
 
 if (process.env.NODE_ENV === 'development') app.use(morgan('dev'));
+
 app.use(cors({
   origin: process.env.CLIENT_URL,
   credentials: true
@@ -823,6 +1664,8 @@ app.use(cookieParser());
 app.use(helmet());
 
 app.use('/api/v1/auth', authRouter);
+app.use('/api/v1/self', selfRouter);
+app.use('/api/v1/locations', locationRouter);
 
 
 app.use((req, res, next) => {
@@ -855,37 +1698,7 @@ async function startServer() {
   }
 }
 
-startServer()
-
-================
-File: server/package.json
-================
-{
-  "name": "cammareros-server",
-  "version": "1.0.0",
-  "description": "",
-  "license": "ISC",
-  "author": "",
-  "type": "commonjs",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "dependencies": {
-    "bcryptjs": "^3.0.3",
-    "chalk": "^6.0.1",
-    "compression": "^1.8.2",
-    "cookie-parser": "^1.4.7",
-    "cors": "^2.8.6",
-    "dotenv": "^18.0.10",
-    "express": "^5.3.0",
-    "helmet": "^8.3.0",
-    "jsonwebtoken": "^9.0.3",
-    "morgan": "^1.12.1",
-    "postgres": "^4.1.1",
-    "zod": "^4.6.7"
-  }
-}
+startServer();
 
 
 

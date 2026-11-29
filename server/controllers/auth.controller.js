@@ -7,14 +7,39 @@ const clearCookies = require('../services/handleCookies/clearCookie.service');
 const rotateCookie = require('../services/handleCookies/rotateCookie.service');
 
 const resToClient = require('../utils/resToClient');
-const {backgroundColorNames} = require("chalk");
+
+
+const createMaitreToken = async (req, res, next) => {
+
+  const maitreToken = await authService.createMaitreToken();
+
+  resToClient(res, 201, 'ok', 'Maitre token created successfully', { maitreToken });
+}
+
+const checkMaitreTokenStatus = async (req, res, next) => {
+
+  const { maitreToken } = req.params;
+
+  await authService.checkMaitreTokenStatus(maitreToken);
+
+  resToClient(res, 200, 'ok', 'Invite maitre code still valid');
+}
+
+const registerMaitre = async (req, res, next) => {
+
+  const user = await authService.registerMaitre(req.formData, req.params.maitreToken);
+
+  await setCookies(user, res);
+
+  resToClient(res, 201, 'ok', 'Maitre registered successfully', { user });
+}
 
 const registerUser = async (req, res, next) => {
   const user = await authService.registerUser(req.formData);
 
   await setCookies(user, res);
 
-  resToClient(res, 200, 'ok', 'User registered successfully!', { user });
+  resToClient(res, 201, 'ok', 'User registered successfully!', { user });
 }
 
 const loginUser = async (req, res, next) => {
@@ -41,7 +66,7 @@ const forgotPassword = async (req, res, next) => {
 
 const resetPassword = async (req, res, next) => {
 
-  await resetUserPassword(req.params, req.formData.password);
+  await resetUserPassword(req.params.resetToken, req.formData.password);
 
   await clearCookies(res);
 
@@ -56,6 +81,7 @@ const refreshToken = async (req, res, next) => {
 }
 
 module.exports = {
+  createMaitreToken, checkMaitreTokenStatus, registerMaitre,
   registerUser, loginUser, logoutUser,
   forgotPassword, resetPassword,
   refreshToken

@@ -1,7 +1,10 @@
 const { z } = require('zod');
-const { name, lastname, phone, email } = require('./params.validator');
+const { requiredStringValidator, phoneValidator, emailValidator } = require('./params.validator');
 
 
 module.exports = z.strictObject({
-    name, lastname, phone, email
+    name: requiredStringValidator('Name required'),
+    lastname: requiredStringValidator('Last name required'),
+    phone: phoneValidator(),
+    email: emailValidator()
 })

@@ -1,4 +1,4 @@
-const { deleteHashToken } = require("../../repositories/token.repository");
+const { deleteRefreshHashToken } = require("../../repositories/token.repository");
 const { clearAuthCookie } = require("../../utils/cookie");
 const { hashToken } = require("../../utils/token");
 
@@ -7,7 +7,7 @@ module.exports = async (res, refresh_token = null ) => {
 
   if (refresh_token) {
     const hashRefresh = hashToken(refresh_token);
-    await deleteHashToken(hashRefresh);
+    await deleteRefreshHashToken(hashRefresh);
   }
 
 }

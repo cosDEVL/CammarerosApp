@@ -1,9 +1,9 @@
 const resToClient = require("../utils/resToClient");
-const rotateCookie = require("../services/handleCookies/rotateCookie.service");
 const clearCookies = require('../services/handleCookies/clearCookie.service');
 const { updateSelfData, updateSelfPassword } = require('../services/handleSelf/updateSelf.service');
 const disableUser = require('../services/handleSelf/disableSelf.service')
-const {backgroundColorNames} = require("chalk");
+const getSelf = require('../services/handleSelf/getSelf.service');
+const AppError = require('../utils/appError');
 
 const updateSelf = async (req, res, next) => {
 
@@ -11,7 +11,7 @@ const updateSelf = async (req, res, next) => {
 
     const updatedUser = await updateSelfData(id, req.formData);
 
-    resToClient(res, 200, 'ok', 'User data updated successfully', { updatedUser });
+    resToClient(res, 200, 'ok', 'User data updated successfully', { user: updatedUser });
 }
 
 const disableSelf = async (req, res, next) => {
@@ -20,11 +20,13 @@ const disableSelf = async (req, res, next) => {
 
     const disabledSelf = await disableUser(id);
 
+    await clearCookies(res);
+
     resToClient(res, 200, 'ok', 'User disabled successfully', { user: disabledSelf });
 }
 
 const updatePassword = async (req, res, next) => {
-console.log("asda")
+
     const { id } = req.user;
 
     await updateSelfPassword(id, req.formData);
@@ -34,6 +36,18 @@ console.log("asda")
     resToClient(res, 200, 'ok', 'Password updated successfully');
 }
 
+const getSelfData = async (req, res, next) => {
+
+    const user = await getSelf(req.user.id);
+
+    if (!user) {
+        await clearCookies(res);
+        return next(new AppError(403, "Account disabled. Please contact the maitre"))
+    }
+
+    resToClient(res, 200, "ok", "User data retrieved successfully", { user })
+}
+
 module.exports = {
-    updateSelf, disableSelf, updatePassword
+    updateSelf, disableSelf, updatePassword, getSelfData
 }

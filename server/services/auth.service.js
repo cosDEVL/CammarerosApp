@@ -1,6 +1,42 @@
 const bcrypt = require('bcryptjs');
 const AppError = require('../utils/appError');
 const authRepo = require('../repositories/auth.repository');
+const tokenRepo = require("../repositories/token.repository");
+const { createEasyToken, hashToken} = require("../utils/token");
+
+const createMaitreToken = async () => {
+
+  const maitreToken = createEasyToken();
+  const hashMaitreToken = hashToken(maitreToken);
+
+  await tokenRepo.insertHashMaitreToken(hashMaitreToken);
+
+  return maitreToken;
+
+}
+
+const checkMaitreTokenStatus = async (token) => {
+
+    const maitreTokenHash = hashToken(token);
+
+    const tokenStatus = await tokenRepo.checkHashMaitreTokenStatus(maitreTokenHash);
+
+    if (!tokenStatus) throw new AppError(400, "Invalid or expired invite token");
+
+}
+
+const registerMaitre = async ({ name, lastname, phone, email, password }, maitreToken) => {
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const tokenHash = hashToken(maitreToken);
+
+    const user = await authRepo.createMaitre({ name, lastname, phone, email, passwordHash, tokenHash })
+
+    if (!user) throw new AppError(400, "Invalid or expired invite token");
+
+    return user;
+
+}
 
 const registerUser = async ({ name, lastname, phone, email, password, invite_code }) => {
 
@@ -11,9 +47,7 @@ const registerUser = async ({ name, lastname, phone, email, password, invite_cod
 
   const passwordHash = await bcrypt.hash(password, 10);
 
-  const user = await authRepo.createUser({ name, lastname, phone, email, passwordHash })
-
-  return user;
+  return await authRepo.createUser({name, lastname, phone, email, passwordHash});
 }
 
 const loginUser = async ({ email, password }) => {
@@ -32,4 +66,4 @@ const loginUser = async ({ email, password }) => {
 }
 
 
-module.exports = { registerUser, loginUser };
+module.exports = { createMaitreToken, checkMaitreTokenStatus, registerMaitre, registerUser, loginUser };

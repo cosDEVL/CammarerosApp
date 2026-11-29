@@ -23,11 +23,13 @@ const cookieParser = require('cookie-parser');
 
 const authRouter = require('./routes/auth.router');
 const selfRouter = require('./routes/self.router');
+const locationRouter = require('./routes/location.router');
 
 const port = process.env.PORT;
 const app = express();
 
 if (process.env.NODE_ENV === 'development') app.use(morgan('dev'));
+
 app.use(cors({
   origin: process.env.CLIENT_URL,
   credentials: true
@@ -38,6 +40,7 @@ app.use(helmet());
 
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/self', selfRouter);
+app.use('/api/v1/locations', locationRouter);
 
 
 app.use((req, res, next) => {

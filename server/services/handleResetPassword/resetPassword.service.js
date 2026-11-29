@@ -1,16 +1,15 @@
 const bcrypt = require('bcryptjs');
 const AppError = require('../../utils/appError');
-const {verifyResetToken} = require("../../utils/token");
-const { resetUserPassword } = require('../../repositories/auth.repository');
-module.exports = async ({ resetToken }, newPassword) => {
+const { resetForgottenPassword } = require('../../repositories/auth.repository');
+const {hashToken} = require("../../utils/token");
 
-    const { id } = verifyResetToken(resetToken);
 
-    if (!id) throw new AppError(400, "Cannot perform this request");
+module.exports = async (resetToken, newPassword) => {
 
-    const newHashPassword = await bcrypt.hash(newPassword, 10);
-    console.log(newHashPassword);
+    const hashResetToken = hashToken(resetToken);
+    const newPasswordHash = await bcrypt.hash(newPassword, 10);
 
-    await resetUserPassword(id, newHashPassword);
+    const resetPasswordTxResult = await resetForgottenPassword(hashResetToken, newPasswordHash);
+    if (!resetPasswordTxResult) throw new AppError(400, "Invalid or expired reset token");
 
 }

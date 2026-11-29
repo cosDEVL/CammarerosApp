@@ -1,11 +1,11 @@
 const { z } = require('zod');
-const { email, password } = require('./params.validator');
+const { emailValidator, passwordValidator } = require('./params.validator');
 
 const emailSchema = z.strictObject({
-    email
+    email: emailValidator()
 })
 
 const resetPasswordSchema = z.strictObject({
-    password
+    password: passwordValidator()
 })
 module.exports = { emailSchema, resetPasswordSchema  }
