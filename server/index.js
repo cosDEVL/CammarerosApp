@@ -23,7 +23,8 @@ const cookieParser = require('cookie-parser');
 
 const authRouter = require('./routes/auth.router');
 const selfRouter = require('./routes/self.router');
-const locationRouter = require('./routes/location.router');
+const locationRouter = require('./routes/locations.router');
+const memberRouter = require('./routes/members.router');
 
 const port = process.env.PORT;
 const app = express();
@@ -41,6 +42,7 @@ app.use(helmet());
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/self', selfRouter);
 app.use('/api/v1/locations', locationRouter);
+app.use('/api/v1/members', memberRouter);
 
 
 app.use((req, res, next) => {

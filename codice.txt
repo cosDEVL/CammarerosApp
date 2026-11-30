@@ -63,12 +63,13 @@ server/
   repositories/
     auth.repository.js
     location.repository.js
+    member.repository.js
     self.repository.js
     token.repository.js
   routes/
     auth.router.js
-    location.router.js
-    member.router.js
+    locations.router.js
+    members.router.js
     self.router.js
   services/
     handleCookies/
@@ -108,6 +109,164 @@ Files
 ================================================================
 
 ================
+File: server/repositories/member.repository.js
+================
+const sql = require('../config/postgresDB');
+
+const getAllMembers = async () => {
+    return await sql`
+        SELECT id, name, lastname, phone, email, role, is_active
+        FROM users 
+        ORDER BY name, lastname
+    `;
+}
+
+const getMemberById = async (memberId) => {
+    const [member] = await sql`
+        SELECT id, name, lastname, phone, email, role, is_active
+        FROM users 
+        WHERE id = ${memberId}
+    `;
+
+    return member
+}
+
+const disableMember = async (memberId) => {
+    return await sql.begin(async (tx) => {
+        const [member] = await tx`
+            UPDATE users
+            SET is_active = false
+            WHERE id = ${memberId}
+              AND is_active = true
+            RETURNING id, name, lastname, phone, email, role, is_active
+        `;
+
+        if (!member) return null;
+
+        await tx`DELETE FROM refresh_tokens WHERE user_id = ${member.id}`;
+        await tx`DELETE FROM reset_tokens WHERE user_id = ${member.id}`;
+
+        return member
+    })
+}
+
+const enableMember = async (memberId) => {
+    const [member] = await sql`
+        UPDATE users
+        SET is_active = true
+        WHERE id = ${memberId}
+          AND is_active = false
+        RETURNING id, name, lastname, phone, email, role, is_active
+    `;
+    return member
+}
+
+module.exports = { getAllMembers, getMemberById, disableMember, enableMember }
+
+================
+File: server/routes/locations.router.js
+================
+const e = require('express');
+const router = e.Router();
+
+const { validateSchema } = require('../middlewares/validateSchema.middleware');
+const locationSchema = require('../validators/locationSchema.validator');
+
+const verifyAccess = require('../middlewares/verifyAccess.middleware');
+const verifyRole = require('../middlewares/verifyRole.middleware');
+
+const { getLocations, getLocationById, addLocation, editLocation, disableLocation, enableLocation} = require('../controllers/location.controller');
+
+router.get('/', verifyAccess, getLocations);
+router.get('/:locationId', verifyAccess, getLocationById);
+
+router.post('/', verifyAccess, verifyRole(['admin', 'maitre']), validateSchema(locationSchema), addLocation);
+router.patch('/:locationId', verifyAccess, verifyRole(['admin', 'maitre']), validateSchema(locationSchema), editLocation);
+router.patch('/disable/:locationId', verifyAccess, verifyRole(['admin', 'maitre']), disableLocation);
+router.patch('/enable/:locationId', verifyAccess, verifyRole(['admin', 'maitre']), enableLocation);
+
+module.exports = router;
+
+================
+File: server/routes/members.router.js
+================
+const e = require('express');
+const router = e.Router();
+
+const verifyAccess = require('../middlewares/verifyAccess.middleware');
+const verifyRole = require('../middlewares/verifyRole.middleware');
+
+const { getAllMembers, getMemberById, disableMember, enableMember } = require('../controllers/member.controller');
+
+router.use(verifyAccess, verifyRole(['admin', 'maitre']))
+
+router.get('/', getAllMembers);
+router.get('/:memberId', getMemberById);
+
+router.patch('/disable/:memberId', disableMember);
+router.patch('/enable/:memberId', enableMember);
+
+module.exports = router;
+
+================
+File: server/utils/appError.js
+================
+class AppError extends Error {
+  constructor(statusCode, message, errors = null) {
+    super(message);
+
+    this.statusCode = statusCode;
+    this.status = `${statusCode}`.startsWith(`4`) ? `Fail` : `Error`;
+    this.errors = errors;
+    this.isOperational = true;
+
+    Error.captureStackTrace(this, this.constructor);
+  }
+}
+
+module.exports = AppError;
+
+================
+File: server/utils/log.js
+================
+const chalk = require('chalk').default;
+
+const log = {
+  message: (content) => {
+    console.log(content)
+  },
+  ok: (content) => {
+    console.log(chalk.blue(content))
+  },
+  success: (content) => {
+    console.log(chalk.green(content))
+  },
+  warn: (content) => {
+    console.log(chalk.yellow(content))
+  },
+  error: (content) => {
+    console.log(chalk.red(content))
+  },
+}
+
+module.exports = log
+
+================
+File: server/config/postgresDB.js
+================
+const postgres = require('postgres').default;
+
+const sql = postgres({
+  host: process.env.DB_HOST,
+  port: process.env.DB_PORT,
+  database: process.env.DB_DATABASE,
+  username: process.env.DB_USERNAME,
+  password: process.env.DB_PASSWORD,
+})
+
+module.exports = sql;
+
+================
 File: server/controllers/location.controller.js
 ================
 const resToClient = require('../utils/resToClient');
@@ -119,7 +278,7 @@ const getLocations = async (req, res, next) => {
 }
 
 const getLocationById = async (req, res, next) => {
-    const location = await locationService.getLocationById(locationId, req.user.role);
+    const location = await locationService.getLocationById(req.params.locationId, req.user.role);
     resToClient(res, 200, 'ok', 'Location loaded successfully', { location });
 }
 
@@ -148,7 +307,30 @@ module.exports = { getLocations, getLocationById, addLocation, editLocation, dis
 ================
 File: server/controllers/member.controller.js
 ================
+const resToClient = require('../utils/resToClient');
+const memberService = require('../services/member.service');
 
+const getAllMembers = async (req, res, next) => {
+    const members = await memberService.getAllMembers();
+    resToClient(res, 200, 'ok', 'Members retrieved successfully', { members });
+}
+
+const getMemberById = async (req, res, next) => {
+    const member = await memberService.getMemberById(req.params.memberId);
+    resToClient(res, 200, 'ok', 'Member retrieved successfully', { member });
+}
+
+const disableMember = async (req, res, next) => {
+    const member = await memberService.disableMember(req.params.memberId, req.user);
+    resToClient(res, 200, 'ok', 'Member disabled successfully', { member });
+}
+
+const enableMember = async (req, res, next) => {
+    const member = await memberService.enableMember(req.params.memberId, req.user);
+    resToClient(res, 200, 'ok', 'Member enabled successfully', { member });
+}
+
+module.exports = { getAllMembers, getMemberById, disableMember, enableMember }
 
 ================
 File: server/middlewares/verifyRole.middleware.js
@@ -241,34 +423,57 @@ const enableLocation = async (locationId) => {
 module.exports = { getLocations, getLocationById, addNewLocation, editLocation, disableLocation, enableLocation }
 
 ================
-File: server/routes/location.router.js
+File: server/services/handleCookies/rotateCookie.service.js
 ================
-const e = require('express');
-const router = e.Router();
+const { rotateHashToken } = require("../../repositories/token.repository");
+const { setAuthCookie } = require("../../utils/cookie");
+const { signAccessToken, signRefreshToken, hashToken } = require("../../utils/token");
 
-const { validateSchema } = require('../middlewares/validateSchema.middleware');
-const locationSchema = require('../validators/locationSchema.validator');
+module.exports = async (user, oldRefreshToken, res) => {
+  const accessToken = signAccessToken(user);
+  const refreshToken = signRefreshToken(user);
 
-const verifyAccess = require('../middlewares/verifyAccess.middleware');
-const verifyRole = require('../middlewares/verifyRole.middleware');
+  const newHashRefresh = hashToken(refreshToken);
+  await rotateHashToken(oldRefreshToken, newHashRefresh);
 
-const { getLocations, getLocationById, addLocation, editLocation, disableLocation, enableLocation} = require('../controllers/location.controller');
-
-router.get('/', verifyAccess, getLocations);
-router.get('/:locationId', verifyAccess, getLocationById);
-
-router.post('/', verifyAccess, verifyRole(['admin', 'maitre']), validateSchema(locationSchema), addLocation);
-router.patch('/:locationId', verifyAccess, verifyRole(['admin', 'maitre']), validateSchema(locationSchema), editLocation);
-router.patch('/disable/:locationId', verifyAccess, verifyRole(['admin', 'maitre']), disableLocation);
-router.patch('/enable/:locationId', verifyAccess, verifyRole(['admin', 'maitre']), enableLocation);
-
-module.exports = router;
+  setAuthCookie(res, {accessToken, refreshToken})
+}
 
 ================
-File: server/routes/member.router.js
+File: server/services/handleCookies/setCookie.service.js
 ================
-const e = require('express');
-const router = e.Router();
+const { insertHashToken } = require("../../repositories/token.repository");
+const { setAuthCookie } = require("../../utils/cookie");
+const { signAccessToken, signRefreshToken, hashToken } = require("../../utils/token")
+
+
+module.exports = async (user, res) => {
+
+  const accessToken = signAccessToken(user);
+  const refreshToken = signRefreshToken(user);
+
+  const hashRefresh = hashToken(refreshToken);
+  await insertHashToken(user.id, hashRefresh)
+
+
+  setAuthCookie(res, { accessToken, refreshToken });
+
+}
+
+================
+File: server/services/handleSelf/disableSelf.service.js
+================
+const { disableSelf } = require("../../repositories/self.repository");
+const AppError = require('../../utils/appError');
+
+module.exports = async (userId) => {
+
+    const disabledSelf = await disableSelf(userId);
+
+    if ( !disabledSelf ) throw new AppError(400, "Cannot perform this request");
+
+    return disabledSelf;
+}
 
 ================
 File: server/services/handleSelf/getSelf.service.js
@@ -280,6 +485,43 @@ module.exports = async (userId) => {
     return await getSelf(userId);
 
 }
+
+================
+File: server/services/handleSelf/updateSelf.service.js
+================
+const { updateSelf, getHashPasswordToCompare, updatePassword } = require("../../repositories/self.repository");
+const bcrypt = require('bcryptjs');
+const AppError = require('../../utils/appError');
+
+
+const updateSelfData = async (userId, { name, lastname, phone, email }) => {
+
+    const updatedUser = await updateSelf(userId, { name, lastname, phone, email });
+
+    if ( !updatedUser ) throw new AppError(404, "Cannot perform this request");
+
+    return updatedUser;
+}
+
+const updateSelfPassword = async (userId, { oldPassword, newPassword }) => {
+
+    const selfPasswordToCompare = await getHashPasswordToCompare(userId);
+
+    if (!selfPasswordToCompare) throw new AppError(404, "Cannot perform this request");
+    if (!selfPasswordToCompare.is_active) throw new AppError(403, "Access denied");
+
+    if (!(await bcrypt.compare(oldPassword, selfPasswordToCompare.password_hash)))
+        throw new AppError(403, "Current password inserted is not correct")
+
+    const newHashPassword = await bcrypt.hash(newPassword, 10);
+
+    await updatePassword(userId, newHashPassword);
+
+}
+
+
+
+module.exports = { updateSelfData, updateSelfPassword }
 
 ================
 File: server/services/location.service.js
@@ -331,50 +573,65 @@ module.exports = { getLocations, getLocationById, addNewLocation, editLocation, 
 ================
 File: server/services/member.service.js
 ================
+const AppError = require('../utils/appError');
+const memberRepo = require('../repositories/member.repository');
 
-
-================
-File: server/utils/appError.js
-================
-class AppError extends Error {
-  constructor(statusCode, message, errors = null) {
-    super(message);
-
-    this.statusCode = statusCode;
-    this.status = `${statusCode}`.startsWith(`4`) ? `Fail` : `Error`;
-    this.errors = errors;
-    this.isOperational = true;
-
-    Error.captureStackTrace(this, this.constructor);
-  }
+const getAllMembers = async () => {
+    return await memberRepo.getAllMembers();
 }
 
-module.exports = AppError;
-
-================
-File: server/utils/log.js
-================
-const chalk = require('chalk').default;
-
-const log = {
-  message: (content) => {
-    console.log(content)
-  },
-  ok: (content) => {
-    console.log(chalk.blue(content))
-  },
-  success: (content) => {
-    console.log(chalk.green(content))
-  },
-  warn: (content) => {
-    console.log(chalk.yellow(content))
-  },
-  error: (content) => {
-    console.log(chalk.red(content))
-  },
+const getMemberById = async (memberId) => {
+    const member = await memberRepo.getMemberById(memberId);
+    if (!member) throw new AppError(404, "Member not found");
+    return member;
 }
 
-module.exports = log
+const disableMember = async (memberId, requester) => {
+    if (String(memberId) === String(requester.id))
+        throw new AppError(403, "You Cannot disable/enable your own account");
+
+    const target = await memberRepo.getMemberById(memberId);
+    if (!target) throw new AppError(404, "Member not found");
+
+    if (requester.role === "maitre" && target.role !== "user")
+        throw new AppError(403, "You don't have permission to disable/enable this member");
+
+    if (!target.is_active)
+        throw new AppError(403, "Member already disabled");
+
+    return await memberRepo.disableMember(memberId);
+}
+
+const enableMember = async (memberId, requester) => {
+    if (String(memberId) === String(requester.id))
+        throw new AppError(403, "You Cannot disable/enable your own account");
+
+    const target = await memberRepo.getMemberById(memberId);
+    if (!target) throw new AppError(404, "Member not found");
+
+    if (requester.role === "maitre" && target.role !== "user")
+        throw new AppError(403, "You don't have permission to disable/enable this member");
+
+    if (target.is_active)
+        throw new AppError(403, "Member already enabled");
+
+    return await memberRepo.enableMember(memberId);
+}
+
+module.exports =  { getAllMembers, getMemberById, disableMember, enableMember }
+
+================
+File: server/utils/resToClient.js
+================
+module.exports = (res, statusCode, status, message, data = null) => {
+
+    res.status(statusCode).json({
+        status,
+        message,
+        ...(data && { data })
+    });
+
+}
 
 ================
 File: server/validators/locationSchema.validator.js
@@ -389,19 +646,10 @@ module.exports = z.strictObject({
 })
 
 ================
-File: server/config/postgresDB.js
+File: README.md
 ================
-const postgres = require('postgres').default;
-
-const sql = postgres({
-  host: process.env.DB_HOST,
-  port: process.env.DB_PORT,
-  database: process.env.DB_DATABASE,
-  username: process.env.DB_USERNAME,
-  password: process.env.DB_PASSWORD,
-})
-
-module.exports = sql;
+# CammarerosApp
+This app simplifies the organization of the service team across shifts. It lets the maitre create service groups and assign the waiters to them. Team members can easily check their assing groups and mark their unavailable dates
 
 ================
 File: server/controllers/self.controller.js
@@ -495,6 +743,56 @@ module.exports = (err, req, res, next) => {
   res.status(statusCode).json({
     status, message, ...(errors && { errors: errors })
   })
+
+}
+
+================
+File: server/middlewares/validateSchema.middleware.js
+================
+const AppError = require("../utils/appError");
+
+const validateSchema = (schema) => async (req, res, next) => {
+
+  const result = await schema.safeParseAsync(req.body || {});
+
+  if (!result?.success) {
+    const errors = result.error.issues.map(i => {
+      return {
+        field: i.path[0],
+        code: i.code,
+        message: i.message
+      }
+    })
+
+    return next(new AppError(400, "Form validation failed", errors))
+  }
+  req.formData = result.data;
+  next();
+
+ }
+
+module.exports = { validateSchema };
+
+================
+File: server/middlewares/verifyAccess.middleware.js
+================
+const AppError = require("../utils/appError");
+const { verifyAccessToken } = require("../utils/token");
+
+module.exports = (req, res, next) => {
+
+  const accessToken = req.cookies?.access_token;
+
+  if (!accessToken) return next(new AppError(401, "Access Token missing"));
+
+  try {
+    const decoded = verifyAccessToken(accessToken);
+    req.user = { id: decoded.id, role: decoded.role }
+    next();
+  } catch (err) {
+    return next(new AppError(401, "Access Token expired or invalid"))
+  }
+
 
 }
 
@@ -602,7 +900,7 @@ const verifyRole = require('../middlewares/verifyRole.middleware');
 router.get('/data', verifyAccess, getSelfData);
 
 router.patch('/update-self', verifyAccess, validateSchema(updateUserSchema), updateSelf);
-router.patch('/disable-self', verifyAccess, verifyRole(['admin', 'user']), disableSelf); //soft-delete
+router.patch('/disable-self', verifyAccess, verifyRole(['user']), disableSelf); //soft-delete
 router.patch('/update-self-password', verifyAccess, validateSchema(updatePasswordSchema), updatePassword);
 
 
@@ -622,44 +920,6 @@ module.exports = async (res, refresh_token = null ) => {
     const hashRefresh = hashToken(refresh_token);
     await deleteRefreshHashToken(hashRefresh);
   }
-
-}
-
-================
-File: server/services/handleCookies/rotateCookie.service.js
-================
-const { rotateHashToken } = require("../../repositories/token.repository");
-const { setAuthCookie } = require("../../utils/cookie");
-const { signAccessToken, signRefreshToken, hashToken } = require("../../utils/token");
-
-module.exports = async (user, oldRefreshToken, res) => {
-  const accessToken = signAccessToken(user);
-  const refreshToken = signRefreshToken(user);
-
-  const newHashRefresh = hashToken(refreshToken);
-  await rotateHashToken(oldRefreshToken, newHashRefresh);
-
-  setAuthCookie(res, {accessToken, refreshToken})
-}
-
-================
-File: server/services/handleCookies/setCookie.service.js
-================
-const { insertHashToken } = require("../../repositories/token.repository");
-const { setAuthCookie } = require("../../utils/cookie");
-const { signAccessToken, signRefreshToken, hashToken } = require("../../utils/token")
-
-
-module.exports = async (user, res) => {
-
-  const accessToken = signAccessToken(user);
-  const refreshToken = signRefreshToken(user);
-
-  const hashRefresh = hashToken(refreshToken);
-  await insertHashToken(user.id, hashRefresh)
-
-
-  setAuthCookie(res, { accessToken, refreshToken });
 
 }
 
@@ -704,69 +964,45 @@ module.exports = async (email) => {
 }
 
 ================
-File: server/services/handleSelf/disableSelf.service.js
+File: server/utils/cookie.js
 ================
-const { disableSelf } = require("../../repositories/self.repository");
-const AppError = require('../../utils/appError');
+const isProd = process.env.NODE_ENV === 'production';
 
-module.exports = async (userId) => {
+const baseCookieOptions = {
+  httpOnly: true,
+  secure: isProd,
+  sameSite: 'lax'
+};
 
-    const disabledSelf = await disableSelf(userId);
+const accessCookieOptions = {
+  ...baseCookieOptions,
+  path: '/'
+};
 
-    if ( !disabledSelf ) throw new AppError(400, "Cannot perform this request");
+const refreshCookieOptions = {
+  ...baseCookieOptions,
+  path: '/api/v1/auth'
+};
 
-    return disabledSelf;
+const setAuthCookie = (res, { accessToken, refreshToken }) => {
+  res.cookie('access_token', accessToken, {
+    ...accessCookieOptions,
+    maxAge: 15 * 60 * 1000 //15min
+    // maxAge: 10000 //10s
+  });
+
+  res.cookie('refresh_token', refreshToken, {
+    ...refreshCookieOptions,
+    maxAge: 30 * 24 * 60 * 60 * 1000 //30days
+  })
+};
+
+const clearAuthCookie = (res) => {
+  res.clearCookie('access_token', accessCookieOptions);
+  res.clearCookie('refresh_token', refreshCookieOptions);
 }
 
-================
-File: server/services/handleSelf/updateSelf.service.js
-================
-const { updateSelf, getHashPasswordToCompare, updatePassword } = require("../../repositories/self.repository");
-const bcrypt = require('bcryptjs');
-const AppError = require('../../utils/appError');
-
-
-const updateSelfData = async (userId, { name, lastname, phone, email }) => {
-
-    const updatedUser = await updateSelf(userId, { name, lastname, phone, email });
-
-    if ( !updatedUser ) throw new AppError(404, "Cannot perform this request");
-
-    return updatedUser;
-}
-
-const updateSelfPassword = async (userId, { oldPassword, newPassword }) => {
-
-    const selfPasswordToCompare = await getHashPasswordToCompare(userId);
-
-    if (!selfPasswordToCompare) throw new AppError(404, "Cannot perform this request");
-    if (!selfPasswordToCompare.is_active) throw new AppError(403, "Access denied");
-
-    if (!(await bcrypt.compare(oldPassword, selfPasswordToCompare.password_hash)))
-        throw new AppError(403, "Current password inserted is not correct")
-
-    const newHashPassword = await bcrypt.hash(newPassword, 10);
-
-    await updatePassword(userId, newHashPassword);
-
-}
-
-
-
-module.exports = { updateSelfData, updateSelfPassword }
-
-================
-File: server/utils/resToClient.js
-================
-module.exports = (res, statusCode, status, message, data = null) => {
-
-    res.status(statusCode).json({
-        status,
-        message,
-        ...(data && { data })
-    });
-
-}
+module.exports = { setAuthCookie, clearAuthCookie }
 
 ================
 File: server/validators/params.validator.js
@@ -1000,62 +1236,6 @@ vite.config.ts.timestamp-*
 .idea/
 
 ================
-File: README.md
-================
-# CammarerosApp
-This app simplifies the organization of the service team across shifts. It lets the maitre create service groups and assign the waiters to them. Team members can easily check their assing groups and mark their unavailable dates
-
-================
-File: server/middlewares/validateSchema.middleware.js
-================
-const AppError = require("../utils/appError");
-
-const validateSchema = (schema) => async (req, res, next) => {
-
-  const result = await schema.safeParseAsync(req.body || {});
-
-  if (!result?.success) {
-    const errors = result.error.issues.map(i => {
-      return {
-        field: i.path[0],
-        code: i.code,
-        message: i.message
-      }
-    })
-
-    return next(new AppError(400, "Form validation failed", errors))
-  }
-  req.formData = result.data;
-  next();
-
- }
-
-module.exports = { validateSchema };
-
-================
-File: server/middlewares/verifyAccess.middleware.js
-================
-const AppError = require("../utils/appError");
-const { verifyAccessToken } = require("../utils/token");
-
-module.exports = (req, res, next) => {
-
-  const accessToken = req.cookies?.access_token;
-
-  if (!accessToken) return next(new AppError(401, "Access Token missing"));
-
-  try {
-    const decoded = verifyAccessToken(accessToken);
-    req.user = { id: decoded.id, role: decoded.role }
-    next();
-  } catch (err) {
-    return next(new AppError(401, "Access Token expired or invalid"))
-  }
-
-
-}
-
-================
 File: server/repositories/token.repository.js
 ================
 const sql = require('../config/postgresDB');
@@ -1137,47 +1317,6 @@ const addHashResetToken = async (userId, hashResetToken) => {
 module.exports = { insertHashMaitreToken, checkHashMaitreTokenStatus, insertHashToken, findValidRefreshToken, deleteRefreshHashToken, rotateHashToken, addHashResetToken };
 
 ================
-File: server/utils/cookie.js
-================
-const isProd = process.env.NODE_ENV === 'production';
-
-const baseCookieOptions = {
-  httpOnly: true,
-  secure: isProd,
-  sameSite: 'lax'
-};
-
-const accessCookieOptions = {
-  ...baseCookieOptions,
-  path: '/'
-};
-
-const refreshCookieOptions = {
-  ...baseCookieOptions,
-  path: '/api/v1/auth'
-};
-
-const setAuthCookie = (res, { accessToken, refreshToken }) => {
-  res.cookie('access_token', accessToken, {
-    ...accessCookieOptions,
-    maxAge: 15 * 60 * 1000 //15min
-    // maxAge: 10000 //10s
-  });
-
-  res.cookie('refresh_token', refreshToken, {
-    ...refreshCookieOptions,
-    maxAge: 30 * 24 * 60 * 60 * 1000 //30days
-  })
-};
-
-const clearAuthCookie = (res) => {
-  res.clearCookie('access_token', accessCookieOptions);
-  res.clearCookie('refresh_token', refreshCookieOptions);
-}
-
-module.exports = { setAuthCookie, clearAuthCookie }
-
-================
 File: server/utils/token.js
 ================
 const jwt = require('jsonwebtoken');
@@ -1223,6 +1362,36 @@ module.exports = {
   verifyRefreshToken,
   createEasyToken,
   hashToken
+}
+
+================
+File: server/package.json
+================
+{
+  "name": "cammareros-server",
+  "version": "1.0.0",
+  "description": "",
+  "license": "ISC",
+  "author": "",
+  "type": "commonjs",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "chalk": "^6.0.1",
+    "compression": "^1.8.2",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "morgan": "^1.12.1",
+    "postgres": "^4.1.1",
+    "zod": "^4.6.7"
+  }
 }
 
 ================
@@ -1326,36 +1495,6 @@ const loginFormSchema = z.strictObject({
 module.exports = { maitreRegisterFormSchema, registerFormSchema, loginFormSchema }
 
 ================
-File: server/package.json
-================
-{
-  "name": "cammareros-server",
-  "version": "1.0.0",
-  "description": "",
-  "license": "ISC",
-  "author": "",
-  "type": "commonjs",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "dependencies": {
-    "bcryptjs": "^3.0.3",
-    "chalk": "^6.0.1",
-    "compression": "^1.8.2",
-    "cookie-parser": "^1.4.7",
-    "cors": "^2.8.6",
-    "dotenv": "^18.0.10",
-    "express": "^5.3.0",
-    "helmet": "^8.3.0",
-    "jsonwebtoken": "^9.0.3",
-    "morgan": "^1.12.1",
-    "postgres": "^4.1.1",
-    "zod": "^4.6.7"
-  }
-}
-
-================
 File: server/controllers/auth.controller.js
 ================
 const authService = require('../services/auth.service');
@@ -1391,7 +1530,7 @@ const registerMaitre = async (req, res, next) => {
 
   await setCookies(user, res);
 
-  resToClient(res, 200, 'ok', 'Maitre registered successfully', { user });
+  resToClient(res, 201, 'ok', 'Maitre registered successfully', { user });
 }
 
 const registerUser = async (req, res, next) => {
@@ -1648,7 +1787,8 @@ const cookieParser = require('cookie-parser');
 
 const authRouter = require('./routes/auth.router');
 const selfRouter = require('./routes/self.router');
-const locationRouter = require('./routes/location.router');
+const locationRouter = require('./routes/locations.router');
+const memberRouter = require('./routes/members.router');
 
 const port = process.env.PORT;
 const app = express();
@@ -1666,6 +1806,7 @@ app.use(helmet());
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/self', selfRouter);
 app.use('/api/v1/locations', locationRouter);
+app.use('/api/v1/members', memberRouter);
 
 
 app.use((req, res, next) => {
