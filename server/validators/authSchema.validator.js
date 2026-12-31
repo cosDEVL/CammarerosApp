@@ -15,7 +15,7 @@ const registerFormSchema = z.strictObject({
   phone: phoneValidator(),
   email: emailValidator(),
   password: passwordValidator(),
-  invite_code: requiredStringValidator('Invite code required')
+  inviteCode: requiredStringValidator('Invite code required')
 })
 
 const loginFormSchema = z.strictObject({

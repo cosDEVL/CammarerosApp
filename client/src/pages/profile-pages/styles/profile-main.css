@@ -1,0 +1,55 @@
+.page-header {
+    padding: 1rem 0;
+}
+
+.user-intro {
+    text-align: center;
+}
+.user-service-bg {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+
+    margin: 1rem;
+    padding-bottom: 1rem;
+
+    border-top: 1px solid black;
+
+}
+
+.user-service-bg div {
+    width: 100%;
+    text-align: center;
+}
+
+.user-service-bg div.flex-border {
+    color: #00000000;
+    height: 60px;
+    width: 1px;
+    background-color: black;
+}
+
+.window:has(.user-info) {
+    margin-bottom: 2rem;
+}
+
+
+.user-info .info {
+    margin-bottom: 1rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid black;
+}
+
+.user-info .info:last-of-type {
+    margin-bottom: 1rem;
+    padding-bottom: 0;
+    border-bottom: none;
+}
+
+.btn {
+    width: 100%;
+    display: block;
+    margin: 1rem auto;
+    padding: 0.5rem 1rem;
+}
+

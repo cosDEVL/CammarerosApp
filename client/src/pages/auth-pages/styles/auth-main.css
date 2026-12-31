@@ -1,0 +1,53 @@
+:root {
+    --lucide-logo-width: 50px;
+    --lucide-logo-height: 50px;
+}
+
+.app-logo {
+    padding-top: 3rem;
+    padding-bottom: 0.5rem;
+    text-align: center;
+}
+
+.app-logo .logo {
+    position: relative;
+    width: max-content;
+    margin: 0 auto;
+    padding: 0.5rem;
+    background-color: red;
+    color: blue;
+    border-radius: 15px;
+}
+
+.app-logo .logo .lucide {
+    width: var(--lucide-logo-width);
+    height: var(--lucide-logo-height);
+    stroke-width: 1.25;
+}
+
+.navigation {
+    margin: 1.25rem auto;
+    padding: 0.25rem;
+    width: 100%;
+    
+    display: flex;
+    justify-content: center;
+
+    border-radius: 8px;
+    border: 2px solid black;
+}
+
+.navigation .nav-link {
+    /* background-color: blue; */
+    color: black;
+    width: 100%;
+    padding: 0.5rem 0;
+    text-align: center;
+    border-radius: calc(8px - 0.25rem - 1px);
+    border: 1px solid black;
+}
+
+.navigation .nav-link.active {
+    background-color: black;
+    color: white;
+}

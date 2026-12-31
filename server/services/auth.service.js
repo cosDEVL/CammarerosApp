@@ -38,11 +38,11 @@ const registerMaitre = async ({ name, lastname, phone, email, password }, maitre
 
 }
 
-const registerUser = async ({ name, lastname, phone, email, password, invite_code }) => {
+const registerUser = async ({ name, lastname, phone, email, password, inviteCode }) => {
 
-  const inviteCode = await authRepo.getInviteCode();
+  const inviteCodeDB = await authRepo.getInviteCode();
 
-  if (invite_code !== inviteCode)
+  if (inviteCode !== inviteCodeDB)
     throw new AppError(400, "Enter the correct invite code");
 
   const passwordHash = await bcrypt.hash(password, 10);

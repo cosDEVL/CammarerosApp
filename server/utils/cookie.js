@@ -26,6 +26,7 @@ const setAuthCookie = (res, { accessToken, refreshToken }) => {
   res.cookie('refresh_token', refreshToken, {
     ...refreshCookieOptions,
     maxAge: 30 * 24 * 60 * 60 * 1000 //30days
+    // maxAge: 60 * 1000 //1min
   })
 };
 

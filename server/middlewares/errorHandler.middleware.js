@@ -2,8 +2,9 @@ const AppError = require("../utils/appError");
 const { PostgresError } = require('postgres').default
 
 module.exports = (err, req, res, next) => {
-
+  console.log(err)
   if (err instanceof PostgresError) {
+    console.log(err)
     if (err.code === '23505') {
       err = new AppError(409, "Resource already registered");
     } else if (err.code === '23503') {

@@ -1,6 +1,6 @@
 const resToClient = require("../utils/resToClient");
 const clearCookies = require('../services/handleCookies/clearCookie.service');
-const { updateSelfData, updateSelfPassword } = require('../services/handleSelf/updateSelf.service');
+const { updateSelfData, updateSelfEmail, updateSelfPassword } = require('../services/handleSelf/updateSelf.service');
 const disableUser = require('../services/handleSelf/disableSelf.service')
 const getSelf = require('../services/handleSelf/getSelf.service');
 const AppError = require('../utils/appError');
@@ -23,6 +23,14 @@ const disableSelf = async (req, res, next) => {
     await clearCookies(res);
 
     resToClient(res, 200, 'ok', 'User disabled successfully', { user: disabledSelf });
+}
+
+const updateEmail = async (req, res, next) => {
+    const { id } = req.user; 
+
+    const updatedUser = await updateSelfEmail(id, req.formData);
+
+    resToClient(res, 200, 'ok', 'User Email updated successfully', { user: updatedUser });
 }
 
 const updatePassword = async (req, res, next) => {
@@ -49,5 +57,5 @@ const getSelfData = async (req, res, next) => {
 }
 
 module.exports = {
-    updateSelf, disableSelf, updatePassword, getSelfData
+    updateSelf, disableSelf, updateEmail, updatePassword, getSelfData
 }

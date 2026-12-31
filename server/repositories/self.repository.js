@@ -1,16 +1,27 @@
 const sql = require('../config/postgresDB');
 
-const updateSelf = async (userId, {name, lastname, phone, email}) => {
+const updateSelf = async (userId, {name, lastname, phone}) => {
     const [updatedUser] = await sql`
         UPDATE users
         SET name = ${name},
             lastname = ${lastname},
-            phone = ${phone},
-            email = ${email}
+            phone = ${phone}
         WHERE id = ${userId}
           AND is_active = true
         RETURNING id, name, lastname, phone, email, role
     `;
+
+    return updatedUser;
+}
+
+const updateEmail = async (userId, email) => {
+    const [updatedUser] = await sql`
+        UPDATE users
+        SET email = ${email}
+        WHERE id = ${userId}
+          AND is_active = true
+        RETURNING id, email, role
+    `
 
     return updatedUser;
 }
@@ -80,5 +91,16 @@ const getSelf = async (userId) => {
     return user;
 }
 
+const getEmailById = async (userId) => {
+    const [email] = await sql`
+        SELECT email
+        FROM users
+        WHERE id = ${userId}
+          AND is_active = true
+    `;
 
-module.exports = { updateSelf, disableSelf, getHashPasswordToCompare, updatePassword, getSelf }
+    return email;
+}
+
+
+module.exports = { updateSelf, updateEmail, disableSelf, getHashPasswordToCompare, updatePassword, getSelf, getEmailById }

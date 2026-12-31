@@ -43,7 +43,9 @@ const registerUser = async (req, res, next) => {
 }
 
 const loginUser = async (req, res, next) => {
+  console.log(req.body)
   const user = await authService.loginUser(req.formData);
+  console.log(user)
 
   await setCookies(user, res);
 

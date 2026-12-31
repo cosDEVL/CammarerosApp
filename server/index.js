@@ -44,7 +44,7 @@ app.use('/api/v1/self', selfRouter);
 app.use('/api/v1/locations', locationRouter);
 app.use('/api/v1/members', memberRouter);
 
-
+ 
 app.use((req, res, next) => {
   next(new AppError(404, `Route ${req.method} ${req.originalUrl} not found`))
 })

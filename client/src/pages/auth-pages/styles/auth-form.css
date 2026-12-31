@@ -1,0 +1,26 @@
+
+
+.window form {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+}
+
+.window form .name-lastname-field {
+    display: flex;
+    gap: 1rem;
+    
+}
+
+.window form .name-lastname-field input {
+    width: 50%;
+}
+
+.window form .submit {
+    width: 100%;
+    padding: 0.5rem 1rem;
+    border-radius: 6px;
+    border: 1px solid black;
+}
